@@ -1,0 +1,15 @@
+# 测试报告和截图
+allure-results/
+allure-report/
+*.png
+*.jpg
+
+# Python 缓存和虚拟环境
+__pycache__/
+.pytest_cache/
+venv/
+env/
+
+# 其他不需要 AI 分析的文件
+.git/
+state.json
