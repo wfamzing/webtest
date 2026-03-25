@@ -1,15 +1,37 @@
-# 测试报告和截图
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.env
+
+# Playwright
+state.json
+.playwright/
+.pytest_cache/
+test-results/
+
+# Allure
 allure-results/
 allure-report/
+
+# Screenshots
 *.png
-*.jpg
+!docs/images/*.png
 
-# Python 缓存和虚拟环境
-__pycache__/
-.pytest_cache/
-venv/
-env/
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
 
-# 其他不需要 AI 分析的文件
-.git/
-state.json
+# OS
+.DS_Store
+Thumbs.db
+
+# Everything Claude Code (external project)
+everything-claude-code/
