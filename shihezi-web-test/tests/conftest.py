@@ -18,7 +18,7 @@ LOGIN_URL = "http://47.104.166.91:38080/main"
 # 从环境变量读取凭证，未设置时使用默认值（仅限本地开发）
 TEST_CREDENTIALS = {
     "username": os.environ.get("TEST_USERNAME", "admin"),
-    "password": os.environ.get("TEST_PASSWORD", "change_me_in_production")
+    "password": os.environ.get("TEST_PASSWORD", "hny_smx@2507")
 }
 
 

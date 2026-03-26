@@ -1,13 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(pytest:*)",
-      "Bash(allure generate:*)",
-      "Bash(allure open:*)",
-      "Bash(python -m pytest tests/test_risk_dashboard.py -v --tb=short --alluredir=./allure-results --clean-alluredir)",
-      "Bash(cat D:/claudecode/webtest/shihezi-web-test/allure-results/*result.json)",
-      "Bash(npx allure:*)",
-      "Bash(python -m pytest tests/ -v --tb=short --alluredir=./allure-results --clean-alluredir)"
+      "Bash(source ../venv/Scripts/activate)",
+      "Bash(python -c \"import pytest; import playwright; print\\(''Dependencies OK''\\)\")",
+      "Bash(python -m pytest tests/ -v --tb=short --alluredir=./allure-results --clean-alluredir)",
+      "Bash(allure generate:*)"
     ]
   }
 }
