@@ -4,7 +4,8 @@
       "Bash(source ../venv/Scripts/activate)",
       "Bash(python -c \"import pytest; import playwright; print\\(''Dependencies OK''\\)\")",
       "Bash(python -m pytest tests/ -v --tb=short --alluredir=./allure-results --clean-alluredir)",
-      "Bash(allure generate:*)"
+      "Bash(allure generate:*)",
+      "Bash(./venv/Scripts/python.exe -m pip list)"
     ]
   }
 }
