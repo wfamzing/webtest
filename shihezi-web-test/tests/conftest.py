@@ -1,25 +1,235 @@
 """pytest 测试固件配置。"""
 
 import os
+import re
+import logging
+from pathlib import Path
+from typing import List
+
 import pytest
 import allure
-from pathlib import Path
-from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page
+from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page, ConsoleMessage, Request
+
 from pages.login_page import LoginPage
 from pages.workbench_page import WorkbenchPage
 from pages.cockpit_page import CockpitPage
 from pages.risk_dashboard_page import RiskDashboardPage
+from pages.emergency_page import EmergencyPage
+
+
+def _load_env_file(env_path: Path) -> None:
+    """手动加载 .env 文件到环境变量。"""
+    if not env_path.exists():
+        return
+    with open(env_path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line:
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if key and key not in os.environ:
+                    os.environ[key] = value
+
+
+# 加载 .env 文件
+_env_file = Path(__file__).parent.parent / ".env"
+_load_env_file(_env_file)
 
 
 # ============ 常量配置 ============
 STATE_FILE = Path(__file__).parent.parent / "state.json"
 LOGIN_URL = "http://47.104.166.91:38080/main"
 
-# 从环境变量读取凭证，未设置时使用默认值（仅限本地开发）
+# 从环境变量读取凭证（必须在环境变量或 .env 文件中配置）
+# 不再提供默认值，避免凭证泄露到源码
+_required_vars = ["TEST_USERNAME", "TEST_PASSWORD"]
+_missing_vars = [v for v in _required_vars if v not in os.environ]
+if _missing_vars:
+    raise EnvironmentError(
+        f"缺少必需的环境变量: {', '.join(_missing_vars)}。"
+        f"请设置环境变量或创建 .env 文件。"
+    )
+
 TEST_CREDENTIALS = {
-    "username": os.environ.get("TEST_USERNAME", "admin"),
-    "password": os.environ.get("TEST_PASSWORD", "hny_smx@2507")
+    "username": os.environ["TEST_USERNAME"],
+    "password": os.environ["TEST_PASSWORD"]
 }
+
+
+# ============ 错误过滤配置 ============
+
+# 忽略不影响业务的常规控制台错误关键词
+IGNORED_CONSOLE_ERRORS: List[str] = [
+    'ResizeObserver',
+    'favicon.ico',
+    'WebGL warning',
+    'WebSocket connection failed',
+    'chrome-extension://',
+    'Non-Error promise rejection',
+    'net::ERR_INSECURE_RESPONSE',
+    'DevTools failed to load',
+    'SourceMap error',
+    'tianditu',  # 天地图瓦片服务，网络波动不影响核心业务
+]
+
+# 忽略的第三方域名（统计/广告/插件）
+IGNORED_DOMAINS: List[str] = [
+    'google-analytics.com',
+    'googletagmanager.com',
+    'facebook.com',
+    'analytics.',
+    'tracker.',
+    'doubleclick.net',
+    'tianditu.gov.cn',  # 天地图瓦片服务，网络波动不影响核心业务
+]
+
+
+# ============ 页面错误监控器 ============
+
+class PageErrorMonitor:
+    """
+    页面错误监控器，支持智能过滤。
+
+    监听 Console Error 和 Request Failed 事件，
+    通过关键词和域名过滤，只保留真正的业务错误。
+    """
+
+    def __init__(self, page: Page):
+        self.page = page
+        self.errors: List[str] = []
+
+    def _get_current_domain(self) -> str:
+        """获取当前页面的域名。"""
+        try:
+            url = self.page.url
+            if not url or url == 'about:blank':
+                return ''
+            # 提取域名
+            match = re.match(r'https?://([^/]+)', url)
+            return match.group(1) if match else ''
+        except (AttributeError, RuntimeError) as e:
+            logging.debug(f"获取域名失败: {e}")
+            return ''
+
+    def _is_business_domain(self, url: str) -> bool:
+        """
+        检查是否为业务核心域名。
+
+        Args:
+            url: 请求 URL
+
+        Returns:
+            True 表示业务域名，False 表示第三方域名
+        """
+        if not url:
+            return False
+
+        # 检查是否在忽略列表中
+        for ignored in IGNORED_DOMAINS:
+            if ignored in url:
+                return False
+
+        # 检查是否与当前页面同域
+        current_domain = self._get_current_domain()
+        if current_domain and current_domain in url:
+            return True
+
+        # 默认认为是业务请求
+        return True
+
+    def _should_ignore_console(self, msg: str) -> bool:
+        """
+        检查是否应忽略该控制台消息。
+
+        Args:
+            msg: 控制台消息文本
+
+        Returns:
+            True 表示忽略，False 表示保留
+        """
+        if not msg:
+            return True
+
+        for ignored in IGNORED_CONSOLE_ERRORS:
+            if ignored.lower() in msg.lower():
+                return True
+
+        return False
+
+    def on_console_error(self, msg: ConsoleMessage) -> None:
+        """
+        控制台错误处理器。
+
+        只处理 error 级别消息，且经过过滤。
+        """
+        if msg.type != 'error':
+            return
+
+        text = msg.text or ''
+
+        if self._should_ignore_console(text):
+            return
+
+        error_info = f"[Console Error] {text}"
+        if msg.location:
+            error_info += f" ({msg.location})"
+
+        self.errors.append(error_info)
+
+    def on_request_failed(self, request: Request) -> None:
+        """
+        请求失败处理器。
+
+        只处理业务域名的请求失败。
+        """
+        url = request.url or ''
+
+        # 过滤非业务域名
+        if not self._is_business_domain(url):
+            return
+
+        # 过滤静态资源（可选）
+        if any(ext in url.lower() for ext in ['.css', '.woff', '.ttf', '.eot']):
+            return
+
+        failure = request.failure
+        error_info = f"[Request Failed] {url}"
+        if failure:
+            error_info += f" - {failure}"
+
+        self.errors.append(error_info)
+
+    def raise_if_has_errors(self) -> None:
+        """
+        如有未处理的错误，则截图并抛出异常。
+        """
+        if not self.errors:
+            return
+
+        # 附加错误日志到 Allure
+        error_log = "\n".join(self.errors)
+        allure.attach(
+            error_log,
+            name="检测到的错误日志",
+            attachment_type=allure.attachment_type.TEXT
+        )
+
+        # 截图留证
+        try:
+            screenshot = self.page.screenshot(timeout=5000)
+            allure.attach(
+                screenshot,
+                name="错误发生时截图",
+                attachment_type=allure.attachment_type.PNG
+            )
+        except Exception:
+            pass
+
+        # 抛出异常中止测试
+        raise AssertionError(f"检测到 {len(self.errors)} 个未过滤的错误:\n{error_log}")
 
 
 # ============ Session 级别 Fixtures ============
@@ -31,7 +241,31 @@ def browser_type() -> str:
 
 
 @pytest.fixture(scope="session")
-def browser(browser_type: str) -> Browser:
+def browser_type_launch_args(browser_type: str) -> List[str]:
+    """
+    浏览器启动参数 - 动态 GPU 硬件加速策略。
+
+    本地环境：强制启用 GPU 硬件加速，避免 headless_shell 吃满 CPU。
+    CI 环境：保持默认无头参数，确保流水线安全。
+    """
+    is_ci = os.environ.get("CI")
+
+    if is_ci:
+        # CI 环境：使用 Playwright 默认参数
+        return []
+
+    # 本地环境：强制 GPU 硬件加速
+    return [
+        "--headless=new",
+        "--ignore-gpu-blocklist",
+        "--enable-gpu",
+        "--enable-webgl",
+        "--disable-software-rasterizer",
+    ]
+
+
+@pytest.fixture(scope="session")
+def browser(browser_type: str, browser_type_launch_args: List[str]) -> Browser:
     """
     启动浏览器实例。
 
@@ -40,7 +274,10 @@ def browser(browser_type: str) -> Browser:
     """
     with sync_playwright() as p:
         browser_launcher = getattr(p, browser_type)
-        browser = browser_launcher.launch(headless=True)
+        browser = browser_launcher.launch(
+            headless=True,
+            args=browser_type_launch_args
+        )
         yield browser
         browser.close()
 
@@ -118,13 +355,22 @@ def context(browser: Browser, storage_state: Path, request: pytest.FixtureReques
 @pytest.fixture
 def page(context: BrowserContext) -> Page:
     """
-    从 context 创建页面。
+    从 context 创建页面，并注册错误监听器。
 
     Yields:
         Page 实例
     """
     page = context.new_page()
+
+    # 创建错误监控器并注册监听器
+    monitor = PageErrorMonitor(page)
+    page.on('console', monitor.on_console_error)
+    page.on('requestfailed', monitor.on_request_failed)
+
     yield page
+
+    # 测试结束时检查是否有未处理的错误
+    monitor.raise_if_has_errors()
     page.close()
 
 
@@ -195,6 +441,20 @@ def risk_dashboard_page(page: Page) -> RiskDashboardPage:
         RiskDashboardPage 实例
     """
     return RiskDashboardPage(page)
+
+
+@pytest.fixture
+def emergency_page(page: Page) -> EmergencyPage:
+    """
+    创建应急调度大屏页面对象实例。
+
+    Args:
+        page: Playwright Page 实例
+
+    Returns:
+        EmergencyPage 实例
+    """
+    return EmergencyPage(page)
 
 
 # ============ Allure 钩子函数 ============

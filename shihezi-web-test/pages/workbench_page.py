@@ -1,5 +1,7 @@
 """工作台页面对象，封装工作台页面的操作。"""
 
+from __future__ import annotations
+
 import allure
 from playwright.sync_api import Page, Locator
 from pages.base_page import BasePage

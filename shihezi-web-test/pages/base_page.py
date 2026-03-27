@@ -1,9 +1,21 @@
 """基础页面对象，封装 Playwright Page 的通用操作。"""
 
+from __future__ import annotations
+
 from functools import wraps
-from typing import Optional, Callable
+from typing import Optional, Callable, List
 import allure
 from playwright.sync_api import Page, Locator
+
+
+# UI 错误巡检默认选择器
+DEFAULT_ERROR_SELECTORS = [
+    ".error-message",
+    ".el-message--error",
+    ".el-notification__content:has-text('失败')",
+    ".el-notification__content:has-text('错误')",
+    "[class*='error']",
+]
 
 
 class BasePage:
@@ -178,3 +190,37 @@ class BasePage:
         """
         with allure.step("点击元素"):
             locator.click()
+
+    @allure.step("UI错误巡检")
+    def check_ui_errors(self, error_selectors: Optional[List[str]] = None) -> None:
+        """
+        UI 层面快速巡检错误文本。
+
+        使用 1ms timeout 防止阻塞主流程，一旦发现错误文本立即报错截屏。
+
+        Args:
+            error_selectors: 错误元素选择器列表，默认使用 DEFAULT_ERROR_SELECTORS
+
+        Raises:
+            AssertionError: 检测到 UI 错误时抛出
+        """
+        selectors = error_selectors or DEFAULT_ERROR_SELECTORS
+
+        for selector in selectors:
+            try:
+                locator = self.page.locator(selector)
+                # 使用 count() 快速检查，不阻塞
+                count = locator.count()
+                if count > 0:
+                    # 尝试获取错误文本（1ms timeout 不阻塞）
+                    error_text = locator.first.text_content(timeout=1)
+                    if error_text and error_text.strip():
+                        # 截图留证
+                        self.take_allure_screenshot(f"UI错误检测-{selector}")
+                        raise AssertionError(f"检测到UI错误: {error_text.strip()}")
+            except AssertionError:
+                # 重新抛出断言错误
+                raise
+            except Exception:
+                # 超时或其他错误忽略，不阻塞主流程
+                pass

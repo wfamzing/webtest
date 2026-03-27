@@ -1,5 +1,7 @@
 """登录页面对象，封装登录操作和验证码破解逻辑。"""
 
+from __future__ import annotations
+
 import re
 from typing import Optional
 from playwright.sync_api import Page, Locator

@@ -1,5 +1,7 @@
 """驾驶舱页面对象，封装驾驶舱页面的操作。"""
 
+from __future__ import annotations
+
 import allure
 from playwright.sync_api import Page, Locator, expect
 from pages.base_page import BasePage
@@ -369,7 +371,7 @@ class CockpitPage(BasePage):
             locator = self.page.frame_locator("iframe").locator("text=定位").first
             expect(locator).to_be_visible(timeout=10000)
             with allure.step("点击企业列表中第一条记录的'定位'按钮"):
-                locator.click(force=True, timeout=10000)
+                locator.click(force=True, timeout=10000, no_wait_after=True)
                 found_and_clicked = True
         except Exception:
             pass
@@ -438,8 +440,15 @@ class CockpitPage(BasePage):
         """
         found_and_clicked = False
 
-        # 定义偏移矩阵：中心点及周围多个位置
-        offsets = [(0, 0), (0, -20), (0, -40), (0, 20), (-20, -20), (20, -20)]
+        # 定义偏移矩阵：中心点及周围多个位置（用于 3D 地图打点检测）
+        GRID_CLICK_OFFSETS = [
+            (0, 0),       # 中心点
+            (0, -20),     # 北
+            (0, -40),     # 远北
+            (0, 20),      # 南
+            (-20, -20),   # 西北
+            (20, -20),    # 东北
+        ]
 
         # 弹窗定位器（用于快速检查）
         popup_locator = self.page.locator('.el-dialog').filter(
@@ -456,7 +465,7 @@ class CockpitPage(BasePage):
                 center_y = box['y'] + box['height'] / 2
 
                 with allure.step("矩阵式扫射点击 canvas 中心区域"):
-                    for dx, dy in offsets:
+                    for dx, dy in GRID_CLICK_OFFSETS:
                         x = center_x + dx
                         y = center_y + dy
                         # 物理级鼠标点击，delay=200ms
@@ -481,7 +490,7 @@ class CockpitPage(BasePage):
                     center_y = box['y'] + box['height'] / 2
 
                     with allure.step("矩阵式扫射点击主页 canvas 中心区域"):
-                        for dx, dy in offsets:
+                        for dx, dy in GRID_CLICK_OFFSETS:
                             x = center_x + dx
                             y = center_y + dy
                             self.page.mouse.click(x, y, delay=200)

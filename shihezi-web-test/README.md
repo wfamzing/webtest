@@ -6,7 +6,9 @@
 
 **测试覆盖模块：**
 - 综合专项驾驶舱 - 基础设施大屏
-- 综合专项驾驶舱 - 风险隐患 3D 大屏
+- 综合专项驾驶舱 - 风险隐患大屏
+- 综合专项驾驶舱 - 应急调度大屏
+- 综合专项驾驶舱 - 运行监测大屏
 
 ## 技术栈
 
@@ -28,18 +30,25 @@ shihezi-web-test/
 │   ├── login_page.py              # 登录页 + ddddocr 验证码识别
 │   ├── workbench_page.py          # 工作台页面操作
 │   ├── cockpit_page.py            # 驾驶舱页面
-│   └── risk_dashboard_page.py     # 风险隐患大屏页面
+│   ├── risk_dashboard_page.py     # 风险隐患大屏页面
+│   ├── emergency_page.py          # 应急调度大屏页面
+│   └── monitor_page.py            # 运行监测大屏页面
 │
 ├── tests/                          # 测试用例层
 │   ├── __init__.py
 │   ├── conftest.py                # Pytest fixtures、存储状态、失败钩子
 │   ├── test_login.py              # 登录流程测试
 │   ├── test_business.py           # 业务验证测试
-│   ├── test_cockpit_navigation.py # 驾驶舱导航测试
-│   └── test_risk_dashboard.py     # 风险隐患大屏测试
+│   └── comprehensive_supervision/ # 综合专项驾驶舱测试
+│       ├── __init__.py
+│       ├── test_cockpit_navigation.py  # 驾驶舱导航测试
+│       ├── test_risk_dashboard.py      # 风险隐患大屏测试
+│       ├── test_emergency_dispatch.py  # 应急调度大屏测试
+│       └── test_operation_monitor.py   # 运行监测大屏测试
 │
 ├── pytest.ini                      # Pytest 配置文件
 ├── requirements.txt                # 项目依赖
+├── .env.example                    # 环境变量配置示例
 ├── .gitignore                      # Git 忽略规则
 ├── CLAUDE.md                       # 项目开发规范
 └── README.md                       # 项目说明文档
@@ -75,6 +84,18 @@ pip install -r requirements.txt
 playwright install
 ```
 
+### 4. 配置环境变量
+
+创建 `.env` 文件，参考 `.env.example`：
+
+```bash
+# 测试账号配置
+TEST_USERNAME=your_username
+TEST_PASSWORD=your_password
+```
+
+> **注意：** `.env` 文件已配置在 `.gitignore` 中，不会提交到 Git 仓库。
+
 ## 测试执行
 
 ### 运行全部测试
@@ -100,7 +121,7 @@ pytest -m no_auth
 
 ```bash
 pytest tests/test_login.py
-pytest tests/test_risk_dashboard.py
+pytest tests/comprehensive_supervision/test_emergency_dispatch.py
 ```
 
 ### 详细输出
@@ -132,7 +153,7 @@ allure serve ./allure-results
 ```python
 @allure.epic('石河子驾驶舱项目')      # 项目级
 @allure.feature('综合专项驾驶舱')      # 模块级
-@allure.story("基础设施")             # 功能级
+@allure.story("应急调度")             # 功能级
 @allure.title("测试用例标题")
 def test_example():
     ...
@@ -143,7 +164,7 @@ def test_example():
 |------|------|------|
 | Epic | 项目名称 | 石河子驾驶舱项目 |
 | Feature | 业务模块 | 综合专项驾驶舱 |
-| Story | 功能点 | 基础设施、风险隐患 |
+| Story | 功能点 | 基础设施、风险隐患、应急调度、运行监测 |
 
 ### 2. 等待策略（禁止 time.sleep）
 
@@ -174,19 +195,19 @@ page.wait_for_load_state("networkidle")
 | Test 层 | `tests/` | 业务逻辑、断言验证 | 禁止直接定位元素 |
 
 ```python
-# Page 层示例 (pages/risk_dashboard_page.py)
-class RiskDashboardPage(BasePage):
-    DIRECT_URL = "http://47.104.166.91:38080/dashboard/overall/risk/index"
+# Page 层示例 (pages/emergency_page.py)
+class EmergencyPage(BasePage):
+    DIRECT_URL = "/dashboard/overall/emergency/index"
 
-    def direct_goto_risk(self):
+    def Maps(self, timeout: int = 120000) -> None:
+        """直飞应急调度大屏页面。"""
         self.page.goto(self.DIRECT_URL)
 
-# Test 层示例 (tests/test_risk_dashboard.py)
-def test_risk_dashboard_direct(page: Page):
-    risk_dashboard = RiskDashboardPage(page)
-    risk_dashboard.direct_goto_risk()
+# Test 层示例 (tests/comprehensive_supervision/test_emergency_dispatch.py)
+def test_emergency_resource_popup_traversal(page: Page, emergency_page: EmergencyPage):
+    emergency_page.Maps()
     # 业务断言在测试层
-    assert risk_dashboard.is_on_risk_dashboard()
+    assert emergency_page.is_popup_visible()
 ```
 
 ### 4. URL 直飞提速策略
@@ -194,12 +215,12 @@ def test_risk_dashboard_direct(page: Page):
 大屏测试应使用**直达 URL** 跳过不必要的 UI 导航：
 
 ```python
-class RiskDashboardPage(BasePage):
+class EmergencyPage(BasePage):
     # 定义直达 URL 常量
-    DIRECT_URL = "http://47.104.166.91:38080/dashboard/overall/risk/index"
+    DIRECT_URL = "/dashboard/overall/emergency/index"
 
-    def direct_goto_risk(self):
-        """直飞风险隐患大屏，省略前置 UI 点击流程。"""
+    def Maps(self):
+        """直飞应急调度大屏，省略前置 UI 点击流程。"""
         self.page.goto(self.DIRECT_URL)
 ```
 
@@ -218,26 +239,13 @@ class RiskDashboardPage(BasePage):
 
 ```python
 # 关键节点手动截图
-risk_dashboard.take_allure_screenshot("风险隐患大屏完整渲染截图")
+emergency_page.take_allure_screenshot("应急调度大屏完整渲染截图")
 
 # 失败自动截图（已配置在 conftest.py）
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     # 失败时自动截图...
 ```
-
-## 目标系统
-
-| 环境 | 地址 |
-|------|------|
-| 登录页 | http://47.104.166.91:38080/main |
-| 工作台 | http://47.104.166.91:38080/main/index |
-| 风险隐患大屏 | http://47.104.166.91:38080/dashboard/overall/risk/index |
-
-**认证方式：**
-- 用户名：`admin`
-- 密码：通过环境变量或项目配置获取
-- 验证码：使用 ddddocr 自动识别数学运算验证码
 
 ## 存储状态（免登录）
 
@@ -262,6 +270,18 @@ def storage_state():
 | `@pytest.mark.smoke` | 冒烟测试 | 核心功能验证 |
 | `@pytest.mark.e2e` | 端到端测试 | 完整业务流程 |
 | `@pytest.mark.no_auth` | 跳过认证 | 登录流程测试 |
+
+## 测试用例统计
+
+| 模块 | 用例数 | 状态 |
+|------|--------|------|
+| 登录流程 | 1 | ✅ |
+| 业务验证 | 1 | ✅ |
+| 驾驶舱导航 | 2 | ✅ |
+| 风险隐患大屏 | 1 | ✅ |
+| 应急调度大屏 | 1 | ✅ |
+| 运行监测大屏 | 1 | ✅ |
+| **总计** | **7** | **全部通过** |
 
 ## 许可证
 
