@@ -7,6 +7,7 @@ from pages.cockpit_page import CockpitPage
 from pages.risk_dashboard_page import RiskDashboardPage
 from pages.monitor_page import MonitorPage
 from pages.emergency_page import EmergencyPage
+from pages.gas_page import GasPage
 
 __all__ = [
     "BasePage",
@@ -16,4 +17,5 @@ __all__ = [
     "RiskDashboardPage",
     "MonitorPage",
     "EmergencyPage",
+    "GasPage",
 ]

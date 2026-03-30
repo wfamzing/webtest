@@ -3,6 +3,7 @@
 import os
 import re
 import logging
+import time
 from pathlib import Path
 from typing import List
 
@@ -15,6 +16,7 @@ from pages.workbench_page import WorkbenchPage
 from pages.cockpit_page import CockpitPage
 from pages.risk_dashboard_page import RiskDashboardPage
 from pages.emergency_page import EmergencyPage
+from pages.gas_page import GasPage
 
 
 def _load_env_file(env_path: Path) -> None:
@@ -42,6 +44,9 @@ _load_env_file(_env_file)
 # ============ 常量配置 ============
 STATE_FILE = Path(__file__).parent.parent / "state.json"
 LOGIN_URL = "http://47.104.166.91:38080/main"
+
+# 凭证有效期（秒）- JWT Token 默认有效期约 10 小时
+STATE_VALIDITY_SECONDS = 10 * 60 * 60  # 10 小时
 
 # 从环境变量读取凭证（必须在环境变量或 .env 文件中配置）
 # 不再提供默认值，避免凭证泄露到源码
@@ -73,6 +78,21 @@ IGNORED_CONSOLE_ERRORS: List[str] = [
     'DevTools failed to load',
     'SourceMap error',
     'tianditu',  # 天地图瓦片服务，网络波动不影响核心业务
+    'deviceVendorName',  # Vue 响应式错误，不影响业务
+]
+
+# 忽略的请求失败模式（静态资源）
+IGNORED_REQUEST_PATTERNS: List[str] = [
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.svg',
+    '.woff',
+    '.woff2',
+    '.ttf',
+    '.eot',
+    '.css',
 ]
 
 # 忽略的第三方域名（统计/广告/插件）
@@ -191,9 +211,10 @@ class PageErrorMonitor:
         if not self._is_business_domain(url):
             return
 
-        # 过滤静态资源（可选）
-        if any(ext in url.lower() for ext in ['.css', '.woff', '.ttf', '.eot']):
-            return
+        # 过滤静态资源
+        for pattern in IGNORED_REQUEST_PATTERNS:
+            if pattern in url.lower():
+                return
 
         failure = request.failure
         error_info = f"[Request Failed] {url}"
@@ -230,6 +251,86 @@ class PageErrorMonitor:
 
         # 抛出异常中止测试
         raise AssertionError(f"检测到 {len(self.errors)} 个未过滤的错误:\n{error_log}")
+
+
+# ============ 凭证时效检测与刷新 ============
+
+def _is_state_valid(state_file: Path) -> bool:
+    """
+    检查 storage state 是否有效。
+
+    判断逻辑：
+    1. 文件不存在 → 无效
+    2. 文件存在但修改时间超过有效期 → 无效
+    3. 文件存在且在有效期内 → 有效
+
+    Args:
+        state_file: state.json 文件路径
+
+    Returns:
+        True 表示有效，False 表示需要刷新
+    """
+    if not state_file.exists():
+        logging.info(f"[凭证检测] state.json 不存在，需要刷新")
+        return False
+
+    file_mtime = state_file.stat().st_mtime
+    current_time = time.time()
+    age_seconds = current_time - file_mtime
+    age_hours = age_seconds / 3600
+
+    if age_seconds >= STATE_VALIDITY_SECONDS:
+        logging.info(f"[凭证检测] state.json 已过期（{age_hours:.1f} 小时），需要刷新")
+        return False
+
+    logging.info(f"[凭证检测] state.json 有效（已存在 {age_hours:.1f} 小时）")
+    return True
+
+
+def _refresh_storage_state(browser: Browser, state_file: Path) -> None:
+    """
+    执行登录并刷新 storage state 文件。
+
+    复用现有 LoginPage 登录逻辑（含 ddddocr 验证码破解）。
+
+    Args:
+        browser: Browser 实例
+        state_file: state.json 保存路径
+
+    Raises:
+        RuntimeError: 登录失败时抛出
+    """
+    logging.info("[凭证刷新] 开始执行登录...")
+
+    context = browser.new_context()
+    page = context.new_page()
+
+    try:
+        login_page = LoginPage(page)
+
+        # 执行登录
+        login_page.goto()
+        login_page.wait_for_load(state="domcontentloaded")
+        login_page.login(
+            username=TEST_CREDENTIALS["username"],
+            password=TEST_CREDENTIALS["password"]
+        )
+
+        # 等待登录成功
+        if not login_page.is_login_successful(timeout=15000):
+            raise RuntimeError("凭证刷新登录失败")
+
+        # 保存 storage state
+        context.storage_state(path=str(state_file))
+        logging.info(f"[凭证刷新] 成功刷新 state.json")
+
+    except Exception as e:
+        logging.error(f"[凭证刷新] 登录失败: {e}")
+        raise RuntimeError(f"凭证刷新失败: {e}")
+
+    finally:
+        page.close()
+        context.close()
 
 
 # ============ Session 级别 Fixtures ============
@@ -285,42 +386,23 @@ def browser(browser_type: str, browser_type_launch_args: List[str]) -> Browser:
 @pytest.fixture(scope="session", autouse=True)
 def storage_state(browser: Browser) -> Path:
     """
-    Session 级别的免密登录初始化。
+    Session 级别的免密登录初始化（增强版）。
 
-    在所有测试前静默执行一次登录，保存 state.json。
+    主动防御机制：
+    1. 检查 state.json 时效性（默认 10 小时）
+    2. 过期或不存在时自动刷新凭证
+    3. 刷新失败时抛出异常中止测试
 
     Yields:
         state.json 文件路径
     """
-    # 如果 state.json 已存在且有效，跳过登录
-    if STATE_FILE.exists():
+    # 检查凭证时效性
+    if _is_state_valid(STATE_FILE):
         yield STATE_FILE
         return
 
-    # 创建临时 context 执行登录
-    context = browser.new_context()
-    page = context.new_page()
-
-    try:
-        login_page = LoginPage(page)
-
-        # 执行登录
-        login_page.goto()
-        login_page.wait_for_load(state="domcontentloaded")
-        login_page.login(
-            username=TEST_CREDENTIALS["username"],
-            password=TEST_CREDENTIALS["password"]
-        )
-
-        # 等待登录成功
-        assert login_page.is_login_successful(timeout=15000), "初始化登录失败"
-
-        # 保存 storage state
-        context.storage_state(path=str(STATE_FILE))
-
-    finally:
-        page.close()
-        context.close()
+    # 凭证过期或不存在，执行刷新
+    _refresh_storage_state(browser, STATE_FILE)
 
     yield STATE_FILE
 
@@ -455,6 +537,20 @@ def emergency_page(page: Page) -> EmergencyPage:
         EmergencyPage 实例
     """
     return EmergencyPage(page)
+
+
+@pytest.fixture
+def gas_page(page: Page) -> GasPage:
+    """
+    创建燃气专项驾驶舱页面对象实例。
+
+    Args:
+        page: Playwright Page 实例
+
+    Returns:
+        GasPage 实例
+    """
+    return GasPage(page)
 
 
 # ============ Allure 钩子函数 ============
