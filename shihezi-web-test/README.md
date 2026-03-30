@@ -9,6 +9,8 @@
 - 综合专项驾驶舱 - 风险隐患大屏
 - 综合专项驾驶舱 - 应急调度大屏
 - 综合专项驾驶舱 - 运行监测大屏
+- 燃气专项驾驶舱 - 基础数据模块
+- 燃气专项驾驶舱 - 监测设备深度交互
 
 ## 技术栈
 
@@ -32,19 +34,24 @@ shihezi-web-test/
 │   ├── cockpit_page.py            # 驾驶舱页面
 │   ├── risk_dashboard_page.py     # 风险隐患大屏页面
 │   ├── emergency_page.py          # 应急调度大屏页面
-│   └── monitor_page.py            # 运行监测大屏页面
+│   ├── monitor_page.py            # 运行监测大屏页面
+│   └── gas_page.py                # 燃气专项驾驶舱页面
 │
 ├── tests/                          # 测试用例层
 │   ├── __init__.py
 │   ├── conftest.py                # Pytest fixtures、存储状态、失败钩子
 │   ├── test_login.py              # 登录流程测试
 │   ├── test_business.py           # 业务验证测试
-│   └── comprehensive_supervision/ # 综合专项驾驶舱测试
+│   ├── comprehensive_supervision/ # 综合专项驾驶舱测试
+│   │   ├── __init__.py
+│   │   ├── test_cockpit_navigation.py  # 驾驶舱导航测试
+│   │   ├── test_risk_dashboard.py      # 风险隐患大屏测试
+│   │   ├── test_emergency_dispatch.py  # 应急调度大屏测试
+│   │   └── test_operation_monitor.py   # 运行监测大屏测试
+│   └── gas_supervision/           # 燃气专项驾驶舱测试
 │       ├── __init__.py
-│       ├── test_cockpit_navigation.py  # 驾驶舱导航测试
-│       ├── test_risk_dashboard.py      # 风险隐患大屏测试
-│       ├── test_emergency_dispatch.py  # 应急调度大屏测试
-│       └── test_operation_monitor.py   # 运行监测大屏测试
+│       ├── test_gas_basic_data.py      # 基础数据模块遍历测试
+│       └── test_gas_monitoring_equipment.py  # 监测设备深度交互测试
 │
 ├── pytest.ini                      # Pytest 配置文件
 ├── requirements.txt                # 项目依赖
@@ -281,7 +288,9 @@ def storage_state():
 | 风险隐患大屏 | 1 | ✅ |
 | 应急调度大屏 | 1 | ✅ |
 | 运行监测大屏 | 1 | ✅ |
-| **总计** | **7** | **全部通过** |
+| 燃气基础数据模块 | 1 | ✅ |
+| 燃气监测设备交互 | 1 | ✅ |
+| **总计** | **9** | **全部通过** |
 
 ## 许可证
 
