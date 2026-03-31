@@ -963,3 +963,390 @@ class GasPage(BasePage):
             pass
 
         self.take_allure_screenshot(f"切换到Tab'{tab_name}'后状态")
+
+    # ==================== 通用私有方法 ====================
+
+    def _click_text_button_with_fallback(
+        self,
+        button_text: str,
+        screenshot_name: str,
+        timeout: int = 15000,
+        wait_for_popup: bool = True
+    ) -> None:
+        """
+        通用的文本按钮点击方法，支持主页面和 iframe 内查找。
+
+        Args:
+            button_text: 按钮文本
+            screenshot_name: 截图名称
+            timeout: 超时时间（毫秒）
+            wait_for_popup: 是否等待弹窗出现
+
+        Raises:
+            TimeoutError: 无法找到或点击按钮
+        """
+        found_and_clicked = False
+
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+        except Exception:
+            pass
+
+        # 策略1: 主页面查找
+        try:
+            locators = self.page.get_by_text(button_text, exact=False).all()
+            for locator in locators:
+                try:
+                    if locator.is_visible(timeout=2000):
+                        locator.click(force=True, timeout=timeout)
+                        found_and_clicked = True
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        # 策略2: iframe 内查找
+        if not found_and_clicked:
+            for frame in self.page.frames:
+                try:
+                    locators = frame.get_by_text(button_text, exact=False).all()
+                    for locator in locators:
+                        try:
+                            if locator.is_visible(timeout=2000):
+                                locator.click(force=True, timeout=timeout)
+                                found_and_clicked = True
+                                break
+                        except Exception:
+                            continue
+                    if found_and_clicked:
+                        break
+                except Exception:
+                    continue
+
+        if not found_and_clicked:
+            self.take_allure_screenshot(f"未找到『{button_text}』按钮")
+            raise TimeoutError(f"未找到『{button_text}』按钮")
+
+        if wait_for_popup:
+            self._wait_for_list_popup_visible(timeout=timeout)
+
+        self.take_allure_screenshot(f"点击『{screenshot_name}』后状态")
+
+    def _click_locate_button_in_list(
+        self,
+        screenshot_prefix: str,
+        timeout: int = 10000
+    ) -> None:
+        """
+        通用的列表定位按钮点击方法。
+
+        Args:
+            screenshot_prefix: 截图前缀
+            timeout: 超时时间（毫秒）
+
+        Raises:
+            TimeoutError: 无法找到或点击定位按钮
+        """
+        found_and_clicked = False
+
+        # 策略1: 查找表格中的第一个定位按钮
+        try:
+            locator = self.page.locator("table tr:has-text('定位')").first.locator("text=定位").first
+            if locator.is_visible(timeout=3000):
+                locator.click(force=True, timeout=timeout, no_wait_after=True)
+                found_and_clicked = True
+        except Exception:
+            pass
+
+        # 策略2: 列表中的第一个定位按钮
+        if not found_and_clicked:
+            try:
+                locators = self.page.get_by_text("定位", exact=True).all()
+                if locators:
+                    locators[0].click(force=True, timeout=timeout, no_wait_after=True)
+                    found_and_clicked = True
+            except Exception:
+                pass
+
+        # 策略3: iframe 内查找
+        if not found_and_clicked:
+            for frame in self.page.frames:
+                try:
+                    locators = frame.get_by_text("定位", exact=True).all()
+                    if locators:
+                        locators[0].click(force=True, timeout=timeout, no_wait_after=True)
+                        found_and_clicked = True
+                        break
+                except Exception:
+                    continue
+
+        if not found_and_clicked:
+            self.take_allure_screenshot(f"未找到{screenshot_prefix}列表定位按钮")
+            raise TimeoutError(f"未找到{screenshot_prefix}列表中的定位按钮")
+
+        self.page.wait_for_timeout(2000)
+        self.take_allure_screenshot(f"点击{screenshot_prefix}定位后状态")
+
+    def _click_map_marker_and_verify_title(
+        self,
+        expected_title: str,
+        screenshot_prefix: str,
+        timeout: int = 10000
+    ) -> None:
+        """
+        通用的地图打点点击并验证标题方法。
+
+        Args:
+            expected_title: 期望标题包含的文本（如 "报警信息" 或 "预警信息"）
+            screenshot_prefix: 截图前缀
+            timeout: 超时时间（毫秒）
+
+        Raises:
+            TimeoutError: 点击后弹窗未出现或标题验证失败
+        """
+        found_and_clicked = False
+
+        detail_popup = self.page.locator(".el-dialog:visible, [class*='popup']:visible").first
+
+        # 策略1: iframe 内 canvas 矩阵扫射
+        try:
+            canvas = self.page.frame_locator("iframe").locator("canvas").first
+            expect(canvas).to_be_visible(timeout=timeout)
+            box = canvas.bounding_box()
+            if box:
+                center_x = box['x'] + box['width'] / 2
+                center_y = box['y'] + box['height'] / 2
+
+                for dx, dy in self.GRID_CLICK_OFFSETS:
+                    x = center_x + dx
+                    y = center_y + dy
+                    self.page.mouse.click(x, y, delay=200)
+                    self.page.wait_for_timeout(500)
+                    if detail_popup.is_visible():
+                        found_and_clicked = True
+                        break
+        except Exception:
+            pass
+
+        # 策略2: 主页面 canvas
+        if not found_and_clicked:
+            try:
+                canvas = self.page.locator("canvas").first
+                expect(canvas).to_be_visible(timeout=timeout)
+                box = canvas.bounding_box()
+                if box:
+                    center_x = box['x'] + box['width'] / 2
+                    center_y = box['y'] + box['height'] / 2
+
+                    for dx, dy in self.GRID_CLICK_OFFSETS:
+                        x = center_x + dx
+                        y = center_y + dy
+                        self.page.mouse.click(x, y, delay=200)
+                        self.page.wait_for_timeout(500)
+                        if detail_popup.is_visible():
+                            found_and_clicked = True
+                            break
+            except Exception:
+                pass
+
+        if not found_and_clicked:
+            self.take_allure_screenshot(f"点击{screenshot_prefix}打点后弹窗未出现")
+            raise TimeoutError(f"点击{screenshot_prefix}地图打点后弹窗未出现")
+
+        # 验证弹窗标题
+        try:
+            title_locator = self.page.locator(".el-dialog__title, [class*='popup'] [class*='title']").first
+            if title_locator.is_visible(timeout=5000):
+                title_text = title_locator.text_content() or ""
+                assert expected_title in title_text, f"弹窗标题 '{title_text}' 不包含 '{expected_title}'"
+        except AssertionError:
+            self.take_allure_screenshot(f"{screenshot_prefix}弹窗标题验证失败")
+            raise
+        except Exception:
+            pass
+
+        self.take_allure_screenshot(f"{screenshot_prefix}信息弹窗验证成功")
+
+    def _click_view_details_button(
+        self,
+        screenshot_prefix: str,
+        timeout: int = 10000
+    ) -> None:
+        """
+        通用的查看详情按钮点击方法。
+
+        Args:
+            screenshot_prefix: 截图前缀
+            timeout: 超时时间（毫秒）
+
+        Raises:
+            TimeoutError: 无法找到或点击按钮
+        """
+        found_and_clicked = False
+
+        # 策略1: 主页面查找
+        try:
+            locators = self.page.get_by_text("查看详情", exact=False).all()
+            for locator in locators:
+                try:
+                    if locator.is_visible(timeout=2000):
+                        locator.click(force=True, timeout=timeout)
+                        found_and_clicked = True
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        # 策略2: iframe 内查找
+        if not found_and_clicked:
+            for frame in self.page.frames:
+                try:
+                    locators = frame.get_by_text("查看详情", exact=False).all()
+                    for locator in locators:
+                        try:
+                            if locator.is_visible(timeout=2000):
+                                locator.click(force=True, timeout=timeout)
+                                found_and_clicked = True
+                                break
+                        except Exception:
+                            continue
+                    if found_and_clicked:
+                        break
+                except Exception:
+                    continue
+
+        # 策略3: 按钮定位器
+        if not found_and_clicked:
+            try:
+                locator = self.page.locator("button:has-text('查看详情'), [class*='btn']:has-text('查看详情')").first
+                if locator.is_visible(timeout=3000):
+                    locator.click(force=True, timeout=timeout)
+                    found_and_clicked = True
+            except Exception:
+                pass
+
+        if not found_and_clicked:
+            self.take_allure_screenshot(f"未找到{screenshot_prefix}『查看详情』按钮")
+            raise TimeoutError(f"未找到{screenshot_prefix}弹窗中的『查看详情』按钮")
+
+        self.page.wait_for_timeout(2000)
+        self.take_allure_screenshot(f"{screenshot_prefix}详情页状态")
+
+    # ==================== 未处置报警模块相关方法 ====================
+
+    @allure.step("点击『未处置报警』按钮")
+    def click_unhandled_alarm(self, timeout: int = 15000) -> None:
+        """点击大屏上的『未处置报警』按钮。"""
+        self._click_text_button_with_fallback("未处置报警", "未处置报警", timeout)
+
+    @allure.step("点击报警列表第一条数据的定位按钮")
+    def click_alarm_locate(self, timeout: int = 10000) -> None:
+        """在报警列表中点击第一条数据的『定位』按钮。"""
+        self._click_locate_button_in_list("报警", timeout)
+
+    @allure.step("点击报警地图打点并验证弹窗")
+    def click_alarm_map_marker_and_verify(self, timeout: int = 10000) -> None:
+        """点击地图上的报警打点，验证弹窗标题包含『报警信息』。"""
+        self._click_map_marker_and_verify_title("报警信息", "报警", timeout)
+
+    @allure.step("点击报警弹窗『查看详情』按钮")
+    def click_alarm_view_details(self, timeout: int = 10000) -> None:
+        """在报警信息弹窗中点击『查看详情』按钮。"""
+        self._click_view_details_button("报警", timeout)
+
+    # ==================== 通用导航方法 ====================
+
+    @allure.step("点击返回按钮退回驾驶舱")
+    def click_back_button(self, timeout: int = 15000) -> None:
+        """
+        使用 CSS 选择器点击返回按钮，等待页面回到驾驶舱大屏。
+
+        Args:
+            timeout: 等待超时时间（毫秒）
+
+        Raises:
+            TimeoutError: 无法找到或点击返回按钮
+        """
+        found_and_clicked = False
+
+        # 策略1: 指定的 CSS 选择器
+        try:
+            locator = self.page.locator("img.icon-back.cursor-pointer").first
+            if locator.is_visible(timeout=3000):
+                locator.click(force=True, timeout=timeout)
+                found_and_clicked = True
+        except Exception:
+            pass
+
+        # 策略2: 通用返回按钮选择器
+        if not found_and_clicked:
+            try:
+                locator = self.page.locator("img[class*='back'], [class*='icon-back']").first
+                if locator.is_visible(timeout=3000):
+                    locator.click(force=True, timeout=timeout)
+                    found_and_clicked = True
+            except Exception:
+                pass
+
+        # 策略3: iframe 内查找
+        if not found_and_clicked:
+            for frame in self.page.frames:
+                try:
+                    locator = frame.locator("img.icon-back.cursor-pointer, img[class*='back']").first
+                    if locator.is_visible(timeout=3000):
+                        locator.click(force=True, timeout=timeout)
+                        found_and_clicked = True
+                        break
+                except Exception:
+                    continue
+
+        # 策略4: 包含"返回"文本的元素
+        if not found_and_clicked:
+            try:
+                locators = self.page.get_by_text("返回", exact=False).all()
+                for locator in locators:
+                    try:
+                        if locator.is_visible(timeout=2000):
+                            locator.click(force=True, timeout=timeout)
+                            found_and_clicked = True
+                            break
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+
+        if not found_and_clicked:
+            self.take_allure_screenshot("未找到返回按钮")
+            raise TimeoutError("未找到返回按钮")
+
+        self.page.wait_for_timeout(2000)
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=timeout)
+        except Exception:
+            pass
+
+        self.take_allure_screenshot("返回驾驶舱后状态")
+
+    # ==================== 未处置预警模块相关方法 ====================
+
+    @allure.step("点击『未处置预警』按钮")
+    def click_unhandled_early_warning(self, timeout: int = 15000) -> None:
+        """点击大屏上的『未处置预警』按钮。"""
+        self._click_text_button_with_fallback("未处置预警", "未处置预警", timeout)
+
+    @allure.step("点击预警列表第一条数据的定位按钮")
+    def click_early_warning_locate(self, timeout: int = 10000) -> None:
+        """在预警列表中点击第一条数据的『定位』按钮。"""
+        self._click_locate_button_in_list("预警", timeout)
+
+    @allure.step("点击预警地图打点并验证弹窗")
+    def click_early_warning_map_marker_and_verify(self, timeout: int = 10000) -> None:
+        """点击地图上的预警打点，验证弹窗标题包含『预警信息』。"""
+        self._click_map_marker_and_verify_title("预警信息", "预警", timeout)
+
+    @allure.step("点击预警弹窗『查看详情』按钮")
+    def click_early_warning_view_details(self, timeout: int = 10000) -> None:
+        """在预警信息弹窗中点击『查看详情』按钮。"""
+        self._click_view_details_button("预警", timeout)

@@ -19,8 +19,10 @@
 | Python | 3.x | 编程语言 |
 | Pytest | 8.3.3 | 测试框架 |
 | Playwright | 1.49.0 | 浏览器自动化 |
+| pytest-playwright | 0.5.2 | Playwright pytest 插件 |
 | allure-pytest | 2.13.0+ | 测试报告 |
 | ddddocr | 1.6.0+ | 验证码 OCR 识别 |
+| python-dotenv | 1.0.0+ | 环境变量管理 |
 
 ## 目录结构
 
@@ -66,6 +68,13 @@ shihezi-web-test/
 - `tests/` - 存放测试用例，包含业务断言和测试逻辑
 
 ## 环境搭建
+
+### 快速启动（首次运行）
+
+```bash
+# 一键安装依赖、浏览器并运行测试
+pip install -r requirements.txt && playwright install && pytest
+```
 
 ### 1. 创建虚拟环境
 

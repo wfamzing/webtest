@@ -45,8 +45,11 @@ _load_env_file(_env_file)
 STATE_FILE = Path(__file__).parent.parent / "state.json"
 LOGIN_URL = "http://47.104.166.91:38080/main"
 
-# 凭证有效期（秒）- JWT Token 默认有效期约 10 小时
-STATE_VALIDITY_SECONDS = 10 * 60 * 60  # 10 小时
+# 凭证有效期（秒）
+# - JWT 有 exp 字段时：使用 Token 真实过期时间
+# - JWT 无 exp 字段时：使用文件修改时间 + 此安全余量
+STATE_VALIDITY_SECONDS = 6 * 60 * 60  # 6 小时（安全余量）
+STATE_VALIDITY_FALLBACK_SECONDS = 2 * 60 * 60  # 2 小时（JWT 无 exp 时的保守值）
 
 # 从环境变量读取凭证（必须在环境变量或 .env 文件中配置）
 # 不再提供默认值，避免凭证泄露到源码
@@ -255,14 +258,64 @@ class PageErrorMonitor:
 
 # ============ 凭证时效检测与刷新 ============
 
+import base64
+import json
+
+
+def _get_jwt_expiry(token: str) -> float:
+    """
+    从 JWT Token 解析过期时间戳。
+
+    Args:
+        token: JWT Token 字符串
+
+    Returns:
+        过期时间戳（秒），解析失败返回 0
+    """
+    try:
+        payload = token.split('.')[1]
+        # 补齐 base64 padding
+        payload += '=' * (4 - len(payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload))
+        return data.get('exp', 0)
+    except Exception:
+        return 0
+
+
+def _extract_token_from_state(state_file: Path) -> str | None:
+    """
+    从 state.json 中提取 JWT Token。
+
+    Args:
+        state_file: state.json 文件路径
+
+    Returns:
+        Token 字符串，提取失败返回 None
+    """
+    try:
+        with open(state_file, 'r', encoding='utf-8') as f:
+            state = json.load(f)
+
+        # 从 localStorage 中查找 Admin-Token
+        for origin in state.get('origins', []):
+            for item in origin.get('localStorage', []):
+                if item.get('name') == 'Admin-Token':
+                    return item.get('value')
+        return None
+    except Exception:
+        return None
+
+
 def _is_state_valid(state_file: Path) -> bool:
     """
     检查 storage state 是否有效。
 
     判断逻辑：
     1. 文件不存在 → 无效
-    2. 文件存在但修改时间超过有效期 → 无效
-    3. 文件存在且在有效期内 → 有效
+    2. 解析 JWT Token：
+       - 有 exp 字段 → 使用真实过期时间
+       - 无 exp 字段 → 使用保守的 2 小时有效期
+    3. 已过期 → 无效
 
     Args:
         state_file: state.json 文件路径
@@ -271,14 +324,41 @@ def _is_state_valid(state_file: Path) -> bool:
         True 表示有效，False 表示需要刷新
     """
     if not state_file.exists():
-        logging.info(f"[凭证检测] state.json 不存在，需要刷新")
+        logging.info("[凭证检测] state.json 不存在，需要刷新")
         return False
 
+    # 获取文件修改时间
     file_mtime = state_file.stat().st_mtime
     current_time = time.time()
     age_seconds = current_time - file_mtime
     age_hours = age_seconds / 3600
 
+    # 尝试从 JWT Token 获取过期时间
+    token = _extract_token_from_state(state_file)
+    if token:
+        expiry_ts = _get_jwt_expiry(token)
+
+        if expiry_ts > 0:
+            # JWT 有 exp 字段，使用真实过期时间
+            remaining_seconds = expiry_ts - current_time
+            remaining_hours = remaining_seconds / 3600
+
+            if remaining_seconds <= 0:
+                logging.info("[凭证检测] JWT Token 已过期，需要刷新")
+                return False
+
+            logging.info(f"[凭证检测] JWT Token 有效（剩余 {remaining_hours:.1f} 小时）")
+            return True
+        else:
+            # JWT 无 exp 字段，使用保守的 2 小时有效期
+            if age_seconds >= STATE_VALIDITY_FALLBACK_SECONDS:
+                logging.info(f"[凭证检测] state.json 已过期（{age_hours:.1f} 小时，JWT 无 exp 字段），需要刷新")
+                return False
+
+            logging.info(f"[凭证检测] state.json 有效（{age_hours:.1f} 小时，JWT 无 exp 字段使用 2 小时限制）")
+            return True
+
+    # 无法提取 Token，使用 6 小时有效期
     if age_seconds >= STATE_VALIDITY_SECONDS:
         logging.info(f"[凭证检测] state.json 已过期（{age_hours:.1f} 小时），需要刷新")
         return False

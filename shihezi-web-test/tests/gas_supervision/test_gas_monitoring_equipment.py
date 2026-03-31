@@ -15,7 +15,7 @@ class TestGasMonitoringEquipment:
     @pytest.mark.smoke
     @pytest.mark.e2e
     @allure.title("监测设备定位及详情页 Tab 遍历测试")
-    @allure.description("验证燃气驾驶舱中监测设备模块的深度交互与详情页多 Tab 切换逻辑")
+    @allure.description("验证燃气驾驶舱中监测设备模块的深度交互与详情页多 Tab 切换逻辑，以及未处置报警与未处置预警的详情页闭环流程")
     def test_gas_monitoring_equipment_detail_tab_traversal(
         self,
         page: Page,
@@ -32,6 +32,15 @@ class TestGasMonitoringEquipment:
         5. 点击地图打点进入设备详情页
         6. 遍历所有 Tab 页签进行切换验证
         7. 关闭所有弹窗恢复初始状态
+        8. 点击『未处置报警』按钮
+        9. 点击报警列表定位按钮
+        10. 点击地图打点验证报警信息弹窗
+        11. 点击查看详情进入报警详情页
+        12. 点击返回按钮退回燃气大屏
+        13. 点击『未处置预警』按钮
+        14. 点击预警列表定位按钮
+        15. 点击地图打点验证预警信息弹窗
+        16. 点击查看详情进入预警详情页
         """
         tab_list = GasPage.MONITORING_EQUIPMENT_TABS
 
@@ -74,3 +83,39 @@ class TestGasMonitoringEquipment:
             assert gas_page.is_all_popups_closed(), "所有弹窗未成功关闭"
 
         gas_page.take_allure_screenshot("监测设备测试完成")
+
+        # ==================== 未处置报警流程测试 ====================
+
+        next_step = total_steps + 1
+        with allure.step(f"Step {next_step}: 点击『未处置报警』按钮"):
+            gas_page.click_unhandled_alarm()
+
+        with allure.step(f"Step {next_step + 1}: 点击报警列表第一条数据的定位按钮"):
+            gas_page.click_alarm_locate()
+
+        with allure.step(f"Step {next_step + 2}: 点击地图打点验证报警信息弹窗"):
+            gas_page.click_alarm_map_marker_and_verify()
+
+        with allure.step(f"Step {next_step + 3}: 点击『查看详情』进入报警详情页"):
+            gas_page.click_alarm_view_details()
+            gas_page.take_allure_screenshot("报警详情页状态")
+
+        with allure.step(f"Step {next_step + 4}: 点击返回按钮退回燃气大屏"):
+            gas_page.click_back_button()
+
+        # ==================== 未处置预警流程测试 ====================
+
+        with allure.step(f"Step {next_step + 5}: 点击『未处置预警』按钮"):
+            gas_page.click_unhandled_early_warning()
+
+        with allure.step(f"Step {next_step + 6}: 点击预警列表第一条数据的定位按钮"):
+            gas_page.click_early_warning_locate()
+
+        with allure.step(f"Step {next_step + 7}: 点击地图打点验证预警信息弹窗"):
+            gas_page.click_early_warning_map_marker_and_verify()
+
+        with allure.step(f"Step {next_step + 8}: 点击『查看详情』进入预警详情页"):
+            gas_page.click_early_warning_view_details()
+            gas_page.take_allure_screenshot("预警详情页状态")
+
+        gas_page.take_allure_screenshot("燃气驾驶舱监测设备完整测试完成")

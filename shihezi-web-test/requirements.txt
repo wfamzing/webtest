@@ -1,6 +1,14 @@
-playwright==1.49.0
-pytest==8.3.3
-pytest-playwright==0.5.2
-ddddocr>=1.6.0
-allure-pytest>=2.13.0
-python-dotenv>=1.0.0
+# ==================== 核心测试框架 ====================
+pytest==8.3.3                    # 测试框架
+pytest-playwright==0.5.2         # Playwright pytest 插件
+pytest-base-url==2.1.0           # pytest base URL 插件
+
+# ==================== 浏览器自动化 ====================
+playwright==1.49.0               # 浏览器自动化工具
+
+# ==================== 测试报告 ====================
+allure-pytest>=2.13.0            # Allure 测试报告集成
+
+# ==================== 工具库 ====================
+ddddocr>=1.6.0                   # 验证码 OCR 识别
+python-dotenv>=1.0.0             # 环境变量管理
