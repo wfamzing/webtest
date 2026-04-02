@@ -224,3 +224,165 @@ class BasePage:
             except Exception:
                 # 超时或其他错误忽略，不阻塞主流程
                 pass
+
+    @allure.step("判断表格是否存在数据")
+    def has_table_data(self, timeout: int = 5000) -> bool:
+        """
+        判断当前弹出的列表中是否存在数据行。
+
+        采用增强策略：
+        1. 稳定期等待：等待 1 秒让接口数据渲染
+        2. 双重校验：行数统计 + 空状态反向验证
+        3. 容错重试：timeout 毫秒轮询等待
+        4. 调试输出：打印行数和空状态元素数量
+
+        Args:
+            timeout: 轮询等待超时时间（毫秒）
+
+        Returns:
+            True: 表格有数据
+            False: 表格为空或显示空状态提示
+        """
+        # Step 1: 稳定期等待 - 等待接口数据渲染
+        print("[has_table_data] 开始稳定期等待...")
+        self.page.wait_for_timeout(1000)
+
+        # 等待 loading 圈消失
+        try:
+            loading = self.page.locator(".el-loading-mask, .el-loading-spinner, [class*='loading']").first
+            if loading.is_visible(timeout=500):
+                print("[has_table_data] 检测到 loading，等待消失...")
+                from playwright.sync_api import expect
+                expect(loading).to_be_hidden(timeout=timeout)
+        except Exception:
+            pass
+
+        # Step 2: 双重校验机制
+        row_count = 0
+        empty_count = 0
+
+        # 主页面检测
+        try:
+            rows = self.page.locator(".el-table__row:visible, table tbody tr:visible")
+            row_count = rows.count()
+            print(f"[has_table_data] 主页面表格行数: {row_count}")
+
+            if row_count > 0:
+                first_row = rows.first
+                row_text = first_row.text_content() or ""
+                if "暂无数据" not in row_text and "暂无记录" not in row_text:
+                    print(f"[has_table_data] 主页面检测到 {row_count} 行有效数据")
+                    return True
+        except Exception as e:
+            print(f"[has_table_data] 主页面行检测异常: {e}")
+
+        # 反向验证空状态
+        try:
+            empty_block = self.page.locator(".el-table__empty-block, .el-table__empty-text, [class*='empty']")
+            empty_count = empty_block.count()
+            print(f"[has_table_data] 主页面空状态元素数: {empty_count}")
+
+            if empty_count > 0:
+                try:
+                    if empty_block.first.is_hidden():
+                        print("[has_table_data] 空状态元素已隐藏，判定有数据")
+                        return True
+                except Exception:
+                    pass
+        except Exception as e:
+            print(f"[has_table_data] 主页面空状态检测异常: {e}")
+
+        # iframe 内检测
+        for idx, frame in enumerate(self.page.frames):
+            try:
+                rows = frame.locator(".el-table__row:visible, table tbody tr:visible")
+                frame_row_count = rows.count()
+                print(f"[has_table_data] iframe[{idx}] 表格行数: {frame_row_count}")
+
+                if frame_row_count > 0:
+                    first_row = rows.first
+                    row_text = first_row.text_content() or ""
+                    if "暂无数据" not in row_text and "暂无记录" not in row_text:
+                        print(f"[has_table_data] iframe[{idx}] 检测到 {frame_row_count} 行有效数据")
+                        return True
+
+                empty_block = frame.locator(".el-table__empty-block, .el-table__empty-text, [class*='empty']")
+                frame_empty_count = empty_block.count()
+                print(f"[has_table_data] iframe[{idx}] 空状态元素数: {frame_empty_count}")
+
+                if frame_empty_count > 0:
+                    try:
+                        if empty_block.first.is_hidden():
+                            print(f"[has_table_data] iframe[{idx}] 空状态元素已隐藏，判定有数据")
+                            return True
+                    except Exception:
+                        pass
+            except Exception as e:
+                print(f"[has_table_data] iframe[{idx}] 检测异常: {e}")
+
+        # Step 3: 容错重试 - 轮询等待数据出现
+        print(f"[has_table_data] 首次检测无数据，启动 {timeout}ms 轮询重试...")
+        retry_start = self.page.evaluate("Date.now()")
+
+        while True:
+            elapsed = self.page.evaluate("Date.now()") - retry_start
+            if elapsed >= timeout:
+                break
+
+            self.page.wait_for_timeout(500)
+
+            try:
+                rows = self.page.locator(".el-table__row:visible, table tbody tr:visible")
+                row_count = rows.count()
+                if row_count > 0:
+                    print(f"[has_table_data] 轮询检测到 {row_count} 行数据，耗时 {elapsed}ms")
+                    return True
+            except Exception:
+                pass
+
+            for frame in self.page.frames:
+                try:
+                    rows = frame.locator(".el-table__row:visible, table tbody tr:visible")
+                    if rows.count() > 0:
+                        print(f"[has_table_data] 轮询 iframe 检测到数据，耗时 {elapsed}ms")
+                        return True
+                except Exception:
+                    continue
+
+        # Step 4: 最终检测
+        print("[has_table_data] 轮询结束，执行最终检测...")
+        try:
+            empty_text = self.page.locator("text=暂无数据, text=暂无记录, text=无数据").first
+            if empty_text.is_visible(timeout=500):
+                print("[has_table_data] 最终检测：发现空状态文本，判定无数据")
+                return False
+        except Exception:
+            pass
+
+        print(f"[has_table_data] 最终判定：无数据 (行数={row_count}, 空状态={empty_count})")
+        return False
+
+    @allure.step("等待页面稳定以准备下一次操作")
+    def wait_for_stability(self, timeout: int = 5000) -> None:
+        """
+        等待页面稳定，确保可以继续下一次操作。
+
+        Args:
+            timeout: 等待超时时间（毫秒）
+        """
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=timeout)
+        except Exception:
+            pass
+
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=timeout)
+        except Exception:
+            pass
+
+        # 等待 iframe 加载
+        for frame in self.page.frames:
+            try:
+                frame.wait_for_load_state("domcontentloaded", timeout=3000)
+            except Exception:
+                continue

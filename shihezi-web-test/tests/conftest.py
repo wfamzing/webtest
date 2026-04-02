@@ -17,6 +17,9 @@ from pages.cockpit_page import CockpitPage
 from pages.risk_dashboard_page import RiskDashboardPage
 from pages.emergency_page import EmergencyPage
 from pages.gas_page import GasPage
+from pages.heat_page import HeatPage
+from pages.supply_page import SupplyPage
+from pages.drainage_page import DrainagePage
 
 
 def _load_env_file(env_path: Path) -> None:
@@ -631,6 +634,48 @@ def gas_page(page: Page) -> GasPage:
         GasPage 实例
     """
     return GasPage(page)
+
+
+@pytest.fixture
+def heat_page(page: Page) -> HeatPage:
+    """
+    创建热力专项驾驶舱页面对象实例。
+
+    Args:
+        page: Playwright Page 实例
+
+    Returns:
+        HeatPage 实例
+    """
+    return HeatPage(page)
+
+
+@pytest.fixture
+def supply_page(page: Page) -> SupplyPage:
+    """
+    创建供水专项驾驶舱页面对象实例。
+
+    Args:
+        page: Playwright Page 实例
+
+    Returns:
+        SupplyPage 实例
+    """
+    return SupplyPage(page)
+
+
+@pytest.fixture
+def drainage_page(page: Page) -> DrainagePage:
+    """
+    创建排水专项驾驶舱页面对象实例。
+
+    Args:
+        page: Playwright Page 实例
+
+    Returns:
+        DrainagePage 实例
+    """
+    return DrainagePage(page)
 
 
 # ============ Allure 钩子函数 ============

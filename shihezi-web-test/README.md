@@ -11,6 +11,9 @@
 - 综合专项驾驶舱 - 运行监测大屏
 - 燃气专项驾驶舱 - 基础数据模块
 - 燃气专项驾驶舱 - 监测设备深度交互
+- 热力专项驾驶舱 - 监测设备及报警预警闭环
+- 供水专项驾驶舱 - 监测设备及报警预警闭环
+- 排水专项驾驶舱 - 监测设备及报警预警闭环
 
 ## 技术栈
 
@@ -31,13 +34,17 @@ shihezi-web-test/
 ├── pages/                          # Page Object Model 层
 │   ├── __init__.py
 │   ├── base_page.py               # 基础页面工具类（截图、导航）
+│   ├── dashboard_page.py          # 通用驾驶舱基类（供水/排水/燃气/热力共用）
 │   ├── login_page.py              # 登录页 + ddddocr 验证码识别
 │   ├── workbench_page.py          # 工作台页面操作
 │   ├── cockpit_page.py            # 驾驶舱页面
 │   ├── risk_dashboard_page.py     # 风险隐患大屏页面
 │   ├── emergency_page.py          # 应急调度大屏页面
 │   ├── monitor_page.py            # 运行监测大屏页面
-│   └── gas_page.py                # 燃气专项驾驶舱页面
+│   ├── gas_page.py                # 燃气专项驾驶舱页面
+│   ├── heat_page.py               # 热力专项驾驶舱页面
+│   ├── supply_page.py             # 供水专项驾驶舱页面
+│   └── drainage_page.py           # 排水专项驾驶舱页面
 │
 ├── tests/                          # 测试用例层
 │   ├── __init__.py
@@ -54,6 +61,15 @@ shihezi-web-test/
 │       ├── __init__.py
 │       ├── test_gas_basic_data.py      # 基础数据模块遍历测试
 │       └── test_gas_monitoring_equipment.py  # 监测设备深度交互测试
+│   └── heat_supervision/           # 热力专项驾驶舱测试
+│       ├── __init__.py
+│       └── test_heat_monitoring.py     # 监测设备及报警预警闭环测试
+│   └── supply_supervision/           # 供水专项驾驶舱测试
+│       ├── __init__.py
+│       └── test_supply_monitoring.py     # 监测设备及报警预警闭环测试
+│   └── drainage_supervision/           # 排水专项驾驶舱测试
+│       ├── __init__.py
+│       └── test_drainage_monitoring.py     # 监测设备及报警预警闭环测试
 │
 ├── pytest.ini                      # Pytest 配置文件
 ├── requirements.txt                # 项目依赖
@@ -299,7 +315,10 @@ def storage_state():
 | 运行监测大屏 | 1 | ✅ |
 | 燃气基础数据模块 | 1 | ✅ |
 | 燃气监测设备交互 | 1 | ✅ |
-| **总计** | **9** | **全部通过** |
+| 热力监测设备及报警预警 | 1 | ✅ |
+| 供水监测设备及报警预警 | 1 | ✅ |
+| 排水监测设备及报警预警 | 1 | ✅ |
+| **总计** | **12** | **全部通过** |
 
 ## 许可证
 
